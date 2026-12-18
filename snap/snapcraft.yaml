@@ -1,0 +1,80 @@
+name: justpdf
+title: justPDF
+base: core24
+# CI 发布时按 Release 标签替换（去掉 v 前缀）
+version: "1.0.0"
+summary: Free local-first PDF toolbox - everything stays local
+description: |
+  justPDF is a free cross-platform PDF toolbox. All processing happens
+  locally on your machine - no uploads, no accounts, no telemetry.
+
+  16 tools included: merge, split, rotate, reorder, watermark, encrypt,
+  JPG to PDF, PDF to Word / Excel / PPT / Text / Image, repair and more.
+
+  - 100% offline - your files never leave your computer
+  - Drag & drop batch processing
+  - Cross-platform (Linux / Windows / macOS)
+
+  Powered by PDFium, PdfPig, PDFsharp and SkiaSharp.
+license: Apache-2.0
+contact: https://github.com/OneStackCoder/justPDF/issues
+source-code: https://github.com/OneStackCoder/justPDF
+grade: stable
+confinement: strict
+# 相对 prime 根的路径：由下方 assets part stage 进 prime，
+# snapcraft 会将其拷贝到 meta/gui/icon.png 并把 desktop 的 Icon=
+# 改写为 ${SNAP}/meta/gui/icon.png（应用中心即可显示图标）
+icon: justpdf.png
+
+apps:
+  justpdf:
+    command: justPDF
+    desktop: justpdf.desktop
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - unity7
+      - gsettings
+      - opengl
+      - home
+      - removable-media
+
+parts:
+  justpdf:
+    # CI 中由 NativeAOT publish 输出填充（主程序 + 独立原生库 .so）
+    plugin: dump
+    source: publish
+    # 排除 AOT 独立调试符号（防逆向 + 减体积）
+    stage:
+      - -justPDF.dbg
+    # NativeAOT 产物按 soname 直接解析；X11/Wayland/GL 为 Avalonia 运行时
+    # dlopen 加载（ldd 不可见），必须显式列入
+    stage-packages:
+      - libfontconfig1
+      - libfreetype6
+      - libexpat1
+      - libstdc++6
+      - libgcc-s1
+      - libice6
+      - libsm6
+      - libx11-6
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libwayland-cursor0
+      - libwayland-egl1
+      - libgl1
+      - libegl1
+      - libgbm1
+      - libdrm2
+      - libxrandr2
+      - libicu74
+
+  # 图标进 prime 根（配合顶层 icon: 声明），确保 desktop 的 Icon
+  # 被改写为 ${SNAP}/meta/gui/icon.png 绝对路径，应用中心正常显示
+  assets:
+    plugin: dump
+    source: snap/gui

@@ -1,0 +1,1992 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:justPDF.ViewModels"
+             xmlns:s="using:justPDF.Services"
+             xmlns:m="using:justPDF.Models"
+             xmlns:controls="using:justPDF.Views.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="640"
+             x:Class="justPDF.Views.Pages.ToolPage"
+             x:Name="Root"
+             x:DataType="vm:ToolPageViewModel">
+
+    <!-- 水印字体 / 字号下拉的 Flyout（资源声明，供 code-behind 在选中后收起） -->
+    <UserControl.Resources>
+        <Flyout x:Key="WatermarkFontFlyout" Placement="Bottom">
+            <ListBox ItemsSource="{Binding WatermarkFontOptions}"
+                     SelectedItem="{Binding SelectedWatermarkFont}"
+                     Width="230" MaxHeight="340"
+                     SelectionChanged="CloseWatermarkFontFlyout" />
+        </Flyout>
+        <Flyout x:Key="WatermarkFontSizeFlyout" Placement="Bottom">
+            <ListBox ItemsSource="{Binding WatermarkFontSizeOptions}"
+                     SelectedItem="{Binding SelectedWatermarkFontSize}"
+                     Width="120"
+                     SelectionChanged="CloseWatermarkFontSizeFlyout">
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="m:WatermarkFontSizeOption">
+                        <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Flyout>
+
+        <!-- 编辑器属性面板：字体 / 字号下拉（选中写透到当前文字元素）-->
+        <Flyout x:Key="EditorFontFlyout" Placement="Bottom">
+            <ListBox ItemsSource="{Binding WatermarkFontOptions}"
+                     SelectedItem="{Binding SelectedEditorFont}"
+                     Width="230" MaxHeight="340"
+                     SelectionChanged="CloseEditorFontFlyout" />
+        </Flyout>
+        <Flyout x:Key="EditorFontSizeFlyout" Placement="Bottom">
+            <ListBox ItemsSource="{Binding EditorFontSizeOptions}"
+                     SelectedItem="{Binding SelectedEditorFontSize}"
+                     Width="120"
+                     SelectionChanged="CloseEditorFontSizeFlyout">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='{}{0:0.#} pt'}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Flyout>
+
+        <!-- 编辑器数字框的紧凑 +/− 微调按钮主题：替代 Fluent 默认的两个 34px 宽上下箭头，
+             让数值完整显示（默认箭头为模板本地值，样式无法覆盖，故整体换主题）-->
+        <ControlTheme x:Key="EditorButtonSpinner" TargetType="ButtonSpinner">
+            <Setter Property="Foreground" Value="{DynamicResource TextControlForeground}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            MinHeight="{TemplateBinding MinHeight}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                        IsVisible="{TemplateBinding ShowButtonSpinner}">
+                                <RepeatButton Name="PART_IncreaseButton" IsTabStop="False"
+                                              Width="24" MinWidth="0" Padding="0" Background="Transparent"
+                                              BorderThickness="0" CornerRadius="0"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                              Foreground="{TemplateBinding Foreground}">
+                                    <TextBlock Text="+" FontSize="13" FontWeight="SemiBold" />
+                                </RepeatButton>
+                                <RepeatButton Name="PART_DecreaseButton" IsTabStop="False"
+                                              Width="24" MinWidth="0" Padding="0" Background="Transparent"
+                                              BorderThickness="0" CornerRadius="0,4,4,0"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                              Foreground="{TemplateBinding Foreground}">
+                                    <TextBlock Text="−" FontSize="13" FontWeight="SemiBold" />
+                                </RepeatButton>
+                            </StackPanel>
+                            <ContentPresenter Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              Padding="{TemplateBinding Padding}" />
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </UserControl.Resources>
+
+    <!-- 编辑器左栏缩略图：选中项红框 + 品牌红底（ControlTheme 内不允许后代选择器，故放页面级 Styles）-->
+    <UserControl.Styles>
+        <Style Selector="ListBox#EditorThumbList ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="ListBox#EditorThumbList ListBoxItem:selected">
+            <Setter Property="Background" Value="{DynamicResource Brush.BrandSurface}" />
+        </Style>
+        <Style Selector="ListBox#EditorThumbList ListBoxItem:selected Border">
+            <Setter Property="BorderBrush" Value="#E5322D" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <!-- 拆分工具缩略图卡片按钮：去除按钮装饰，卡片本身可点击 -->
+        <Style Selector="Button.split-page-btn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+        <!-- 拆分工具页面卡片：选中态绿色描边（与左上角绿勾呼应） -->
+        <Style Selector="Border.split-card">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6" />
+        </Style>
+        <Style Selector="Border.split-card:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+        </Style>
+        <Style Selector="Border.split-card.selected">
+            <Setter Property="BorderBrush" Value="#1A7F37" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <!-- 绿色圆勾徽标（拆分页选中标记 / 操作成功轻提示复用同一份几何与配色）：
+             勾的几何从 (0,0) 起画，Path 按 Center 对齐后必与圆心重合 -->
+        <Style Selector="Panel.badge-check">
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="Panel.badge-check > Ellipse">
+            <Setter Property="Fill" Value="#1A7F37" />
+        </Style>
+        <Style Selector="Panel.badge-check > Path">
+            <Setter Property="Data" Value="M 0 4.5 L 3.5 8 L 10 0" />
+            <Setter Property="Stroke" Value="White" />
+            <Setter Property="StrokeThickness" Value="2.2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 红色圆叉徽标（操作失败轻提示）-->
+        <Style Selector="Panel.badge-cross">
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="Panel.badge-cross > Ellipse">
+            <Setter Property="Fill" Value="#D1242F" />
+        </Style>
+        <Style Selector="Panel.badge-cross > Path">
+            <Setter Property="Data" Value="M 0 0 L 7 7 M 7 0 L 0 7" />
+            <Setter Property="Stroke" Value="White" />
+            <Setter Property="StrokeThickness" Value="2.2" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 编辑器数字框：数值垂直居中（Fluent 默认 Stretch 会让文字顶格）-->
+        <Style Selector="NumericUpDown">
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <!-- 编辑器数字框：换用紧凑 +/− 微调主题 -->
+        <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner">
+            <Setter Property="Theme" Value="{StaticResource EditorButtonSpinner}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid>
+        <ScrollViewer IsVisible="{Binding ShowsDropZone}">
+            <StackPanel Margin="48,28,48,40">
+
+            <!-- ── 工具标题 ───────────────────────────────────── -->
+            <StackPanel Orientation="Horizontal" Spacing="18" HorizontalAlignment="Center"
+                        Margin="0,0,0,20">
+                <Border Background="{Binding Brush}" Width="56" Height="56" CornerRadius="14"
+                        VerticalAlignment="Center">
+                    <Panel>
+                        <PathIcon Width="28" Height="28" Foreground="White"
+                                  IsVisible="{Binding Tool.IconPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                  Data="{Binding Tool.IconPath}" />
+                        <TextBlock Text="{Binding Tool.IconText}" Foreground="White"
+                                   IsVisible="{Binding Tool.IconText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   FontWeight="Bold" FontSize="16"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Panel>
+                </Border>
+                <StackPanel VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Text="{Binding Tool.Title}" FontSize="24" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <TextBlock Text="{Binding Tool.Description}" FontSize="14"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- ── 拖放区（AllowDrop 挂在整个虚线区域 Grid 上，而非仅中央内容，
+                     否则拖到虚线框空白处会被拒绝）────────────────── -->
+            <Border Background="{DynamicResource Brush.DropZoneBackground}" CornerRadius="12" Padding="14">
+                <Grid MinHeight="300"
+                      DragDrop.AllowDrop="True"
+                      DragDrop.DragOver="OnDropZoneDragOver" DragDrop.Drop="OnDropZoneDrop">
+                    <!-- 虚线边框（Border 不支持虚线，用 Rectangle 描边） -->
+                    <Rectangle Stroke="{Binding Brush}" StrokeThickness="2"
+                               StrokeDashArray="8,6" RadiusX="12" RadiusY="12"
+                               Fill="Transparent" />
+                    <StackPanel Spacing="16" VerticalAlignment="Center"
+                                Background="Transparent">
+                        <PathIcon Width="64" Height="64" Foreground="{Binding Brush}" Opacity="0.9" HorizontalAlignment="Center"
+                                  Data="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1v5h5z" />
+                        <!-- 文字 / 按钮同列等宽：按钮宽度与"拖放到此处"文本对齐 -->
+                        <Grid HorizontalAlignment="Center" RowDefinitions="Auto,Auto,Auto">
+                            <TextBlock Grid.Row="0" Text="{Binding [Tool_DropHere], Source={x:Static s:Localizer.Instance}}"
+                                       FontSize="20" Foreground="{DynamicResource Brush.TextPrimary}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Margin="0,16,0,16" Text="{Binding [Tool_Or], Source={x:Static s:Localizer.Instance}}"
+                                       FontSize="13" Foreground="{DynamicResource Brush.TextMuted}"
+                                       HorizontalAlignment="Center" />
+                            <Button Grid.Row="2" Classes="accent" FontSize="14"
+                                    Content="{Binding [Tool_SelectFiles], Source={x:Static s:Localizer.Instance}}"
+                                    Command="{Binding SelectFilesCommand}"
+                                    Background="{Binding Brush}"
+                                    HorizontalAlignment="Stretch" />
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ── 已选文件列表（单文件预览类工具以缩略图网格代替）── -->
+            <StackPanel Spacing="10" Margin="0,24,0,0" IsVisible="{Binding ShowFileList}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Classes="link"
+                            Command="{Binding ClearFilesCommand}"
+                            Content="{Binding [Tool_Clear], Source={x:Static s:Localizer.Instance}}" />
+                    <TextBlock Text="{Binding FilesHeaderText}"
+                               FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
+                <ItemsControl ItemsSource="{Binding Files}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="m:InputFile">
+                            <Border Background="{DynamicResource Brush.Surface}"
+                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                    CornerRadius="8" Padding="14,10" Margin="0,0,0,8">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                        <PathIcon Width="18" Height="18" Foreground="{Binding #Root.((vm:ToolPageViewModel)DataContext).Brush}"
+                                                  Data="M6 2h8l4 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1v5h5z" />
+                                        <TextBlock Text="{Binding FileName}" FontSize="13.5"
+                                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="12.5"
+                                               Foreground="{DynamicResource Brush.TextTertiary}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Classes="icon" Width="30" Height="30"
+                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemoveFileCommand}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip.Tip="{Binding [Tool_RemoveFile], Source={x:Static s:Localizer.Instance}}">
+                                        <TextBlock Text="&#10005;" FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- ── 页面排序区已升级为独立工作区（页面全部展开 + 右侧排列文件） ── -->
+
+            <!-- ── JPG 转 PDF 已升级为「左图片预览 + 右功能面板」工作区（见下方 NeedsJpgWorkspace）── -->
+
+            <!-- ── 通用只读页面预览（其余 PDF 输入工具）────────── -->
+            <StackPanel Spacing="12" Margin="0,20,0,0" IsVisible="{Binding NeedsReadOnlyPreview}">
+                <TextBlock FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}"
+                           Text="{Binding ReadOnlyHeader}" />
+
+                <ProgressBar Height="4" IsIndeterminate="True" CornerRadius="2"
+                             IsVisible="{Binding IsLoadingPages}" />
+
+                <ItemsControl ItemsSource="{Binding Pages}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="m:PdfPageItem">
+                            <Border Classes="page-card" CornerRadius="8" Margin="0,0,12,12" Padding="6">
+                                <Grid RowDefinitions="Auto,Auto" Width="176">
+                                    <Panel Grid.Row="0">
+                                        <Image Source="{Binding Thumbnail}" MaxWidth="164" MaxHeight="232"
+                                               HorizontalAlignment="Center" />
+                                        <!-- 右上角操作条：放大预览 -->
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                Margin="0,4,4,0" Background="#CC1F2328"
+                                                CornerRadius="6" Padding="2">
+                                            <Button Classes="icon" Width="26" Height="26"
+                                                    Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewPageCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                <PathIcon Width="14" Height="14" Foreground="White"
+                                                          Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                            </Button>
+                                        </Border>
+                                    </Panel>
+                                    <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12"
+                                               Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center"
+                                               Text="{Binding LabelText}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- ── 旋转工具已升级为文件卡片工作区（卡片上整档旋转） ── -->
+
+            <!-- ── 执行按钮 ───────────────────────────────────── -->
+            <Button Classes="accent large" Command="{Binding ExecuteCommand}"
+                    Background="{Binding Brush}" HorizontalAlignment="Center"
+                    Margin="0,28,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Tool.Title}" />
+                    <TextBlock Text="&#10132;" />
+                </StackPanel>
+            </Button>
+
+            <!-- ── 状态提示 ───────────────────────────────────── -->
+            <Border Background="{DynamicResource Brush.BannerBackground}" CornerRadius="8" Padding="14,10"
+                    Margin="0,18,0,0"
+                    IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusText}" FontSize="13" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.BannerText}" />
+            </Border>
+
+            <!-- TODO(实现阶段): 其余工具参数区（压缩级别、水印文本、密码输入等） -->
+            </StackPanel>
+        </ScrollViewer>
+        <!-- ── 编辑 PDF：三栏编辑器（选文件后替代拖放区整页显示）── -->
+        <Grid IsVisible="{Binding NeedsPdfEditorUI}" Margin="16,12,16,14"
+              RowDefinitions="Auto,*">
+            <Grid.KeyBindings>
+                <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
+                <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
+                <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
+            </Grid.KeyBindings>
+
+            <!-- 顶栏：重新选择文件 + 插入工具（icon）+ 文字参数 -->
+            <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceSubtle}"
+                    CornerRadius="10" Padding="10,8">
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
+                    <Button Grid.Column="0" Classes="back-link" Command="{Binding ClearFilesCommand}"
+                            ToolTip.Tip="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="&#10007;" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource Brush.Border}" Margin="0,4" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <Button Classes="mode" Classes.active="{Binding IsSelectMode}" Width="40" Height="34" Padding="0"
+                                Command="{Binding SetEditorModeCommand}" CommandParameter="select"
+                                ToolTip.Tip="{Binding [Tool_EditorSelectMode], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" />
+                        </Button>
+                        <Button Classes="mode" Classes.active="{Binding IsTextMode}" Width="40" Height="34" Padding="0"
+                                Command="{Binding SetEditorModeCommand}" CommandParameter="text"
+                                ToolTip.Tip="{Binding [Tool_EditorTextTooltip], Source={x:Static s:Localizer.Instance}}">
+                            <TextBlock Text="A" FontSize="15" FontWeight="Bold" />
+                        </Button>
+                        <Button Classes="mode" Classes.active="{Binding IsImageMode}" Width="40" Height="34" Padding="0"
+                                Command="{Binding PickEditorImageCommand}"
+                                ToolTip.Tip="{Binding [Tool_EditorImageTooltip], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.9 13.5l2.5 3.01L14.5 12l4.5 6H5l3.9-4.5zM7 10a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" />
+                        </Button>
+                        <Button Classes="mode" Classes.active="{Binding IsRectangleMode}" Width="40" Height="34" Padding="0"
+                                Command="{Binding SetEditorModeCommand}" CommandParameter="rectangle"
+                                ToolTip.Tip="{Binding [Tool_EditorRectangleTooltip], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M3 5h18v14H3z M5 7v10h14V7z" />
+                        </Button>
+                        <Button Classes="mode" Classes.active="{Binding IsEllipseMode}" Width="40" Height="34" Padding="0"
+                                Command="{Binding SetEditorModeCommand}" CommandParameter="ellipse"
+                                ToolTip.Tip="{Binding [Tool_EditorEllipseTooltip], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M12 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12z" />
+                        </Button>
+
+                        <!-- 撤销 / 重做 -->
+                        <Border Width="1" Background="{DynamicResource Brush.Border}" Margin="4,4" />
+                        <Button Classes="mode" Width="40" Height="34" Padding="0"
+                                Command="{Binding UndoCommand}"
+                                ToolTip.Tip="{Binding [Tool_TooltipUndo], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z" />
+                        </Button>
+                        <Button Classes="mode" Width="40" Height="34" Padding="0"
+                                Command="{Binding RedoCommand}"
+                                ToolTip.Tip="{Binding [Tool_TooltipRedo], Source={x:Static s:Localizer.Instance}}">
+                            <PathIcon Width="17" Height="17" Data="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.06-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z" />
+                        </Button>
+
+                        <!-- 文字参数（文字模式）-->
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsTextMode}">
+                            <Border Width="1" Background="{DynamicResource Brush.Border}" Margin="4,4" />
+                            <TextBox Text="{Binding NewText}" Width="180" FontSize="13" Padding="10,6"
+                                     CornerRadius="6"
+                                     PlaceholderText="{Binding [Tool_EditorTextPlaceholder], Source={x:Static s:Localizer.Instance}}" />
+                            <NumericUpDown Value="{Binding NewTextFontSize}" Minimum="6" Maximum="200"
+                                           Width="100" FontSize="13" Padding="8,4" />
+                            <TextBlock Text="pt" FontSize="12.5" Foreground="{DynamicResource Brush.TextTertiary}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 三栏主体：左缩略图 / 中单页 / 右编辑面板 -->
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,272" Margin="0,10,0,0">
+
+                <!-- 左：页面缩略图导航（选中态样式见 UserControl.Styles）-->
+                <!-- 栏宽 158：卡片 130 + 滚动条 12 + 右侧 12px 呼吸空间 -->
+                <ListBox x:Name="EditorThumbList" Grid.Column="0" Width="158" Background="Transparent"
+                         BorderThickness="0" Padding="4,6,12,6"
+                         ItemsSource="{Binding Pages}" SelectedItem="{Binding CurrentPage, Mode=TwoWay}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="OnEditorThumbSelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="m:PdfPageItem">
+                            <StackPanel Spacing="3" Margin="0,0,0,8" Width="130">
+                                <Border Background="{DynamicResource Brush.Surface}"
+                                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                        CornerRadius="4" Padding="4">
+                                    <Image Source="{Binding Thumbnail}" Width="120" Stretch="Uniform"
+                                           HorizontalAlignment="Center" />
+                                </Border>
+                                <TextBlock Text="{Binding Number}" FontSize="11" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.TextTertiary}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- 中：单页视图 + 底部导航 -->
+                <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="10,0">
+                    <ScrollViewer Grid.Row="0" x:Name="EditorPageScroll"
+                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <StackPanel HorizontalAlignment="Center" Margin="16,16,16,20" MinWidth="220">
+                            <!-- 载入中 -->
+                            <StackPanel Spacing="12" HorizontalAlignment="Center" MinHeight="200"
+                                        IsVisible="{Binding IsLoadingPages}">
+                                <ProgressBar IsIndeterminate="True" Width="170" Height="4" CornerRadius="2" />
+                                <TextBlock Text="{Binding [Tool_EditorLoading], Source={x:Static s:Localizer.Instance}}"
+                                           FontSize="13" Foreground="{DynamicResource Brush.TextTertiary}"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+
+                            <!-- 当前页（缩放经 LayoutTransformControl 应用，指针坐标仍为页面像素）-->
+                            <ContentControl Content="{Binding CurrentPage}" Focusable="False"
+                                            IsVisible="{Binding CurrentPage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                <ContentControl.ContentTemplate>
+                                    <DataTemplate DataType="m:PdfPageItem">
+                                        <Border Background="White"
+                                                BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1"
+                                                BoxShadow="0 4 18 #1F000000">
+                                            <LayoutTransformControl>
+                                                <LayoutTransformControl.LayoutTransform>
+                                                    <ScaleTransform ScaleX="{Binding #Root.((vm:ToolPageViewModel)DataContext).EditorZoom}"
+                                                                    ScaleY="{Binding #Root.((vm:ToolPageViewModel)DataContext).EditorZoom}" />
+                                                </LayoutTransformControl.LayoutTransform>
+                                                <Grid Background="Transparent" PointerPressed="OnEditorPagePointerPressed">
+                                                    <Image Source="{Binding Thumbnail}" Stretch="None" />
+                                                    <ItemsControl ItemsSource="{Binding Elements}" Focusable="False">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <!-- Canvas 期望尺寸为 0：叠加元素不会撑大页面布局，保证点击坐标 1:1 -->
+                                                                <Canvas />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="m:PdfEditorElement">
+                                                                <Border Classes="editor-element" Classes.selected="{Binding IsSelected}"
+                                                                        Background="Transparent" Cursor="Hand"
+                                                                        Margin="{Binding Margin}"
+                                                                        HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                                        PointerPressed="OnElementPointerPressed">
+                                                                    <Panel>
+                                                                        <TextBlock IsVisible="{Binding IsText}" Text="{Binding Text}"
+                                                                                   FontSize="{Binding DisplayFontSize}" Foreground="{Binding TextBrush}"
+                                                                                   FontFamily="{Binding TextFontFamily}"
+                                                                                   FontWeight="{Binding TextWeight}" FontStyle="{Binding TextFontStyle}"
+                                                                                   TextDecorations="{Binding TextDecorations}" />
+                                                                        <Image IsVisible="{Binding IsImage}" Source="{Binding Image}"
+                                                                               Width="{Binding Width}" Height="{Binding Height}" Stretch="Fill" />
+                                                                        <Border IsVisible="{Binding IsRectangle}"
+                                                                                Width="{Binding Width}" Height="{Binding Height}"
+                                                                                BorderBrush="#3D444D" BorderThickness="1.5"
+                                                                                Background="Transparent" />
+                                                                        <Ellipse IsVisible="{Binding IsEllipse}"
+                                                                                 Width="{Binding Width}" Height="{Binding Height}"
+                                                                                 Stroke="#3D444D" StrokeThickness="1.5"
+                                                                                 Fill="Transparent" />
+                                                                        <Button Classes="icon" Width="22" Height="22" ZIndex="10"
+                                                                                IsVisible="{Binding IsSelected}"
+                                                                                HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                                Margin="0,-11,-11,0"
+                                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemoveElementCommand}"
+                                                                                CommandParameter="{Binding}"
+                                                                                ToolTip.Tip="{Binding [Tool_EditorDeleteElement], Source={x:Static s:Localizer.Instance}}">
+                                                                            <TextBlock Text="&#10005;" FontSize="9" Foreground="{DynamicResource Brush.TextTertiary}" />
+                                                                        </Button>
+                                                                    </Panel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </LayoutTransformControl>
+                                        </Border>
+                                    </DataTemplate>
+                                </ContentControl.ContentTemplate>
+                            </ContentControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- 底部导航：翻页 + 缩放 -->
+                    <Border Grid.Row="1" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                            Padding="8,5" HorizontalAlignment="Center" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding GoToPreviousPageCommand}"
+                                    ToolTip.Tip="{Binding [Tool_TooltipPrevPage], Source={x:Static s:Localizer.Instance}}">
+                                <Path Data="M 10.5 3 L 4.5 9 L 10.5 15" StrokeThickness="1.7"
+                                      Stroke="{DynamicResource Brush.TextPrimary}"
+                                      Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Button>
+                            <TextBlock Text="{Binding PageIndicator}" Width="64" TextAlignment="Center"
+                                       VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding GoToNextPageCommand}"
+                                    ToolTip.Tip="{Binding [Tool_TooltipNextPage], Source={x:Static s:Localizer.Instance}}">
+                                <Path Data="M 4.5 3 L 10.5 9 L 4.5 15" StrokeThickness="1.7"
+                                      Stroke="{DynamicResource Brush.TextPrimary}"
+                                      Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Button>
+                            <Border Width="1" Height="18" Background="{DynamicResource Brush.Border}" Margin="7,0" />
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding ZoomOutCommand}"
+                                    ToolTip.Tip="{Binding [Tool_ZoomOut], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="&#8722;" FontSize="16" VerticalAlignment="Center" />
+                            </Button>
+                            <TextBlock Text="{Binding ZoomLabel}" Width="50" TextAlignment="Center"
+                                       VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding ZoomInCommand}"
+                                    ToolTip.Tip="{Binding [Tool_ZoomIn], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="+" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </Button>
+                            <Button Classes="icon" Width="34" Height="32" Padding="0" Click="OnEditorFitWidthClick"
+                                    ToolTip.Tip="{Binding [Tool_TooltipFitWidth], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="&#8596;" FontSize="14" VerticalAlignment="Center" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 右：编辑面板 -->
+                <Border Grid.Column="2" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                        Padding="16,14" Margin="10,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+                        <StackPanel Grid.Row="0" Spacing="2">
+                            <TextBlock Text="{Binding Tool.Title}" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <TextBlock Text="{Binding CurrentFileName}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextTertiary}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <!-- 引导 / 模式提示 -->
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                CornerRadius="8" Padding="10,9" Margin="0,12,0,0">
+                            <!-- DockPanel：文字宽度受约束才能换行（横向 StackPanel 给无限宽导致截断）-->
+                            <DockPanel>
+                                <PathIcon DockPanel.Dock="Left" Width="15" Height="15" Margin="1,2,8,0"
+                                          VerticalAlignment="Top"
+                                          Foreground="{DynamicResource Brush.TextTertiary}"
+                                          Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
+                                <TextBlock Text="{Binding EditorGuidance}" FontSize="12.5" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 状态提示 -->
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.BannerBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,10,0,0"
+                                IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding StatusText}" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.BannerText}" />
+                        </Border>
+
+                        <!-- 选中元素属性 -->
+                        <ScrollViewer Grid.Row="3" Margin="0,10,0,0">
+                            <StackPanel Spacing="10">
+                                <Border Background="{DynamicResource Brush.Surface}"
+                                        BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                                        CornerRadius="10" Padding="14,10"
+                                        IsVisible="{Binding SelectedElement, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <StackPanel Spacing="10">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Classes="link"
+                                                    Content="{Binding [Tool_EditorDeleteElement], Source={x:Static s:Localizer.Instance}}"
+                                                    Command="{Binding RemoveSelectedElementCommand}" />
+                                            <TextBlock FontSize="13.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.TextPrimary}"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding SelectedElementTitle}" />
+                                        </DockPanel>
+                                        <!-- 文字属性 -->
+                                        <StackPanel Spacing="8" IsVisible="{Binding SelectedElement.IsText}">
+                                            <TextBlock Text="{Binding [Tool_EditorTextContent], Source={x:Static s:Localizer.Instance}}"
+                                                       FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                            <TextBox Text="{Binding SelectedElement.Text}" FontSize="13"
+                                                     Padding="10,7" CornerRadius="6" />
+
+                                            <!-- 格式工具栏：字体 / 字号 + B I U + 颜色（与加水印同款 icon）-->
+                                            <Border Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="8"
+                                                    Padding="8,6" BorderBrush="{DynamicResource Brush.Border}"
+                                                    BorderThickness="1" Margin="0,2,0,0">
+                                                <StackPanel Spacing="6">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <!-- 字体下拉按钮（衬线 A 图标 + 当前值）-->
+                                                        <Button Height="30" Padding="10,0" MinWidth="0"
+                                                                IsVisible="{Binding HasWatermarkFonts}"
+                                                                Flyout="{StaticResource EditorFontFlyout}"
+                                                                ToolTip.Tip="{Binding [Tool_WatermarkFont], Source={x:Static s:Localizer.Instance}}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                                <TextBlock Text="A" FontFamily="DejaVu Serif, serif" FontSize="13"
+                                                                           FontWeight="Bold" VerticalAlignment="Center"
+                                                                           Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                                <TextBlock Text="{Binding SelectedEditorFont}" FontSize="12.5"
+                                                                           VerticalAlignment="Center" MaxWidth="76"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                                <Path Data="M 0 0 L 4.5 4.5 L 9 0" StrokeThickness="1.4"
+                                                                      Stroke="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Button>
+
+                                                        <!-- 字号下拉按钮（Aᴀ 图标 + 当前值）-->
+                                                        <Button Height="30" Padding="10,0" MinWidth="0"
+                                                                Flyout="{StaticResource EditorFontSizeFlyout}"
+                                                                ToolTip.Tip="{Binding [Tool_WatermarkFontSize], Source={x:Static s:Localizer.Instance}}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <TextBlock Text="A" FontSize="13" FontWeight="Bold"
+                                                                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                                    <TextBlock Text="A" FontSize="8.5" FontWeight="Bold" Margin="1,4,0,0"
+                                                                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding SelectedEditorFontSize, StringFormat='{}{0:0.#}'}"
+                                                                           FontSize="12.5" VerticalAlignment="Center"
+                                                                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                                <Path Data="M 0 0 L 4.5 4.5 L 9 0" StrokeThickness="1.4"
+                                                                      Stroke="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </StackPanel>
+
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <ToggleButton IsChecked="{Binding SelectedElement.Bold}" Width="32" Height="30" Padding="0"
+                                                                      ToolTip.Tip="{Binding [Tool_TooltipBold], Source={x:Static s:Localizer.Instance}}">
+                                                            <TextBlock Text="B" FontWeight="Bold" FontSize="14"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </ToggleButton>
+                                                        <ToggleButton IsChecked="{Binding SelectedElement.Italic}" Width="32" Height="30" Padding="0"
+                                                                      ToolTip.Tip="{Binding [Tool_TooltipItalic], Source={x:Static s:Localizer.Instance}}">
+                                                            <TextBlock Text="I" FontStyle="Italic" FontSize="14"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </ToggleButton>
+                                                        <ToggleButton IsChecked="{Binding SelectedElement.Underline}" Width="32" Height="30" Padding="0"
+                                                                      ToolTip.Tip="{Binding [Tool_TooltipUnderline], Source={x:Static s:Localizer.Instance}}">
+                                                            <TextBlock Text="U" TextDecorations="Underline" FontSize="14"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </ToggleButton>
+
+                                                        <Border Width="1" Background="{DynamicResource Brush.Border}" Margin="2,4" />
+
+                                                        <!-- 颜色：按钮显示当前色条，点开 Flyout 弹预设色板 -->
+                                                        <Button Width="38" Height="30" Padding="4" MinWidth="0"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipColor], Source={x:Static s:Localizer.Instance}}">
+                                                            <StackPanel Orientation="Vertical" Spacing="1"
+                                                                        VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                                <TextBlock Text="A" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center"
+                                                                           Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                                <Border Height="3" Width="18" CornerRadius="1.5"
+                                                                        Background="{Binding SelectedElement.TextBrush}" />
+                                                            </StackPanel>
+                                                            <Button.Flyout>
+                                                                <Flyout Placement="Bottom">
+                                                                    <StackPanel Spacing="8" Margin="2">
+                                                                        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+                                                                            <Button Grid.Row="0" Grid.Column="0" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#1F2328" Command="{Binding SelectEditorColorCommand}" CommandParameter="#1F2328" />
+                                                                            <Button Grid.Row="0" Grid.Column="1" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#808080" Command="{Binding SelectEditorColorCommand}" CommandParameter="#808080" />
+                                                                            <Button Grid.Row="0" Grid.Column="2" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#C0C0C0" Command="{Binding SelectEditorColorCommand}" CommandParameter="#C0C0C0" />
+                                                                            <Button Grid.Row="0" Grid.Column="3" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#E5322D" Command="{Binding SelectEditorColorCommand}" CommandParameter="#E5322D" />
+                                                                            <Button Grid.Row="0" Grid.Column="4" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#E8710A" Command="{Binding SelectEditorColorCommand}" CommandParameter="#E8710A" />
+                                                                            <Button Grid.Row="0" Grid.Column="5" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#D4A72C" Command="{Binding SelectEditorColorCommand}" CommandParameter="#D4A72C" />
+                                                                            <Button Grid.Row="1" Grid.Column="0" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#1A7F37" Command="{Binding SelectEditorColorCommand}" CommandParameter="#1A7F37" />
+                                                                            <Button Grid.Row="1" Grid.Column="1" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#00A3BF" Command="{Binding SelectEditorColorCommand}" CommandParameter="#00A3BF" />
+                                                                            <Button Grid.Row="1" Grid.Column="2" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#0969DA" Command="{Binding SelectEditorColorCommand}" CommandParameter="#0969DA" />
+                                                                            <Button Grid.Row="1" Grid.Column="3" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#8250DF" Command="{Binding SelectEditorColorCommand}" CommandParameter="#8250DF" />
+                                                                            <Button Grid.Row="1" Grid.Column="4" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#BF3989" Command="{Binding SelectEditorColorCommand}" CommandParameter="#BF3989" />
+                                                                            <Button Grid.Row="1" Grid.Column="5" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                                    Background="#956324" Command="{Binding SelectEditorColorCommand}" CommandParameter="#956324" />
+                                                                        </Grid>
+                                                                    </StackPanel>
+                                                                </Flyout>
+                                                            </Button.Flyout>
+                                                        </Button>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <!-- 尺寸属性（图片 / 形状）-->
+                                        <StackPanel Orientation="Horizontal" Spacing="12"
+                                                    IsVisible="{Binding SelectedElement.IsResizable}">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding [Tool_EditorWidth], Source={x:Static s:Localizer.Instance}}"
+                                                           FontSize="12" Foreground="{DynamicResource Brush.TextTertiary}" />
+                                                <NumericUpDown Value="{Binding SelectedElement.Width}"
+                                                               Minimum="10" Maximum="3000" Width="100" Padding="6,4" />
+                                            </StackPanel>
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding [Tool_EditorHeight], Source={x:Static s:Localizer.Instance}}"
+                                                           FontSize="12" Foreground="{DynamicResource Brush.TextTertiary}" />
+                                                <NumericUpDown Value="{Binding SelectedElement.Height}"
+                                                               Minimum="10" Maximum="3000" Width="100" Padding="6,4" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Button Classes="link" HorizontalAlignment="Right"
+                                        Content="{Binding [Tool_EditorClearAll], Source={x:Static s:Localizer.Instance}}"
+                                        Command="{Binding ClearElementsCommand}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 保存更改（无编辑元素时置灰） -->
+                        <Button Grid.Row="4" Classes="accent large" Command="{Binding ExecuteCommand}"
+                                IsEnabled="{Binding HasEdits}"
+                                Background="{Binding Brush}" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="9">
+                                <Path Data="M 2.5 8.5 L 6.5 12.5 L 13.5 3.5" Stroke="White" StrokeThickness="2"
+                                      StrokeLineCap="Round" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding [Tool_EditorSave], Source={x:Static s:Localizer.Instance}}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ── 拆分：左页面网格（点击选中，绿勾标记）+ 右拆分配置面板（选文件后替代拖放区整页显示）── -->
+        <Grid IsVisible="{Binding NeedsSplitWorkspace}" Margin="16,12,16,14"
+              RowDefinitions="Auto,*">
+
+            <!-- 顶栏：重新选择文件 + 页数标题 -->
+            <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceSubtle}"
+                    CornerRadius="10" Padding="10,8">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                    <Button Grid.Column="0" Classes="back-link" Command="{Binding ClearFilesCommand}"
+                            ToolTip.Tip="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="&#10007;" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource Brush.Border}" Margin="0,4" />
+                    <TextBlock Grid.Column="2" Text="{Binding SplitPagesHeader}" FontSize="13.5"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- 主体：左页面网格 / 右拆分配置面板 -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,320" Margin="0,10,0,0">
+
+                <!-- 左：页面缩略图网格（点击切换选中，左上角绿勾） -->
+                <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,4,12,16" MinWidth="200">
+                        <ProgressBar Height="4" Width="170" IsIndeterminate="True" CornerRadius="2"
+                                     IsVisible="{Binding IsLoadingPages}" HorizontalAlignment="Center"
+                                     Margin="0,8,0,16" />
+                        <ItemsControl ItemsSource="{Binding Pages}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="m:PdfPageItem">
+                                    <Grid Margin="0,0,12,12">
+                                        <Button Classes="split-page-btn" Cursor="Hand"
+                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).ToggleSplitPageCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding #Root.((vm:ToolPageViewModel)DataContext).SplitSelectingPages}"
+                                                ToolTip.Tip="{Binding [Tool_TooltipSelectPage], Source={x:Static s:Localizer.Instance}}">
+                                            <Border Classes="split-card" Classes.selected="{Binding IsSelected}" Width="176">
+                                                <Grid RowDefinitions="Auto,Auto">
+                                                    <Panel Grid.Row="0">
+                                                        <Image Source="{Binding Thumbnail}" MaxWidth="164" MaxHeight="232"
+                                                               HorizontalAlignment="Center" />
+                                                        <!-- 左上角绿色圆勾（选中标记，样式见 Panel.badge-check） -->
+                                                        <Panel Classes="badge-check" Width="22" Height="22"
+                                                               HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                               Margin="4,4,0,0" IsVisible="{Binding IsSelected}">
+                                                            <Ellipse Width="22" Height="22" />
+                                                            <Path />
+                                                        </Panel>
+                                                    </Panel>
+                                                    <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12"
+                                                               Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center"
+                                                               Text="{Binding NumberText}" />
+                                                </Grid>
+                                            </Border>
+                                        </Button>
+                                        <!-- 右上角放大预览（与通用页面预览同款；独立于选中按钮，提取全部页面模式下也可用）-->
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                Margin="0,10,10,0" Background="#CC1F2328"
+                                                CornerRadius="6" Padding="2">
+                                            <Button Classes="icon" Width="26" Height="26"
+                                                    Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewPageCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                <PathIcon Width="14" Height="14" Foreground="White"
+                                                          Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                            </Button>
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 右：拆分配置面板 -->
+                <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                        Padding="16,14" Margin="10,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+                        <!-- 标题 + 文件名 -->
+                        <StackPanel Grid.Row="0" Spacing="2">
+                            <TextBlock Text="{Binding Tool.Title}" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <TextBlock Text="{Binding CurrentFileName}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextTertiary}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <!-- 状态提示 -->
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.BannerBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,12,0,0"
+                                IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding StatusText}" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.BannerText}" />
+                        </Border>
+
+                        <!-- 配置项 -->
+                        <ScrollViewer Grid.Row="2" Margin="0,10,0,0">
+                            <StackPanel Spacing="12">
+                                <!-- 提取模式 -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding [Tool_SplitExtractMode], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0" Classes="orientation-card" Padding="10,8"
+                                                Classes.selected="{Binding SplitExtractAll}"
+                                                Command="{Binding SetSplitModeCommand}" CommandParameter="all"
+                                                HorizontalAlignment="Stretch" Cursor="Hand">
+                                            <TextBlock Classes="orientation-label" FontSize="12.5" HorizontalAlignment="Center"
+                                                       Text="{Binding [Tool_SplitExtractAll], Source={x:Static s:Localizer.Instance}}" />
+                                        </Button>
+                                        <Button Grid.Column="1" Classes="orientation-card" Padding="10,8"
+                                                Classes.selected="{Binding SplitSelectingPages}"
+                                                Command="{Binding SetSplitModeCommand}" CommandParameter="pages"
+                                                HorizontalAlignment="Stretch" Cursor="Hand">
+                                            <TextBlock Classes="orientation-label" FontSize="12.5" HorizontalAlignment="Center"
+                                                       Text="{Binding [Tool_SplitSelectPages], Source={x:Static s:Localizer.Instance}}" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 页码输入（选择页面模式） -->
+                                <StackPanel Spacing="6" IsVisible="{Binding SplitSelectingPages}">
+                                    <TextBlock Text="{Binding [Tool_SplitPagesToExtract], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <TextBox Text="{Binding PageRanges}" FontSize="13" Padding="10,7"
+                                             CornerRadius="6"
+                                             PlaceholderText="{Binding [Tool_SplitPagesPlaceholder], Source={x:Static s:Localizer.Instance}}" />
+                                </StackPanel>
+
+                                <!-- 合并为单个文件 -->
+                                <CheckBox IsChecked="{Binding SplitMergeToOne}" FontSize="13"
+                                          Foreground="{DynamicResource Brush.TextSecondary}">
+                                    <TextBlock Text="{Binding [Tool_SplitMergeHint], Source={x:Static s:Localizer.Instance}}" />
+                                </CheckBox>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 信息提示：按模式 / 选中页数动态说明输出结果 -->
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.InfoBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                            <!-- Grid 而非横向 StackPanel：让文本拿到受限宽度，换行才生效 -->
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Border Grid.Column="0" Width="16" Height="16" CornerRadius="8" Background="#2196F3"
+                                        VerticalAlignment="Top" Margin="0,1,0,0">
+                                    <TextBlock Text="i" FontSize="11" FontWeight="Bold" FontStyle="Italic"
+                                               Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding SplitInfoText}" FontSize="12.5"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.InfoText}" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 执行：拆分 PDF -->
+                        <Button Grid.Row="4" Classes="accent large" Command="{Binding ExecuteCommand}"
+                                Background="{Binding Brush}" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Tool.Title}" />
+                                <TextBlock Text="&#10132;" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ── JPG 转 PDF：左图片预览（拖动排序 / 预览 / 删除）+ 右功能面板（选文件后替代拖放区整页显示）── -->
+        <Grid IsVisible="{Binding NeedsJpgWorkspace}" Margin="16,12,16,14"
+              RowDefinitions="Auto,*">
+
+            <!-- 顶栏：重新选择图片 + 图片数量标题 -->
+            <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceSubtle}"
+                    CornerRadius="10" Padding="10,8">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                    <Button Grid.Column="0" Classes="back-link" Command="{Binding ClearFilesCommand}"
+                            ToolTip.Tip="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="&#10007;" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource Brush.Border}" Margin="0,4" />
+                    <TextBlock Grid.Column="2" Text="{Binding ImageOrganizerHeader}" FontSize="13.5"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- 主体：左图片预览网格 / 右功能面板 -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,320" Margin="0,10,0,0">
+
+                <!-- 左：图片缩略图网格（拖动排序；右上角预览 / 删除）+ 右侧浮动 ＋ 添加图片按钮 -->
+                <Grid Grid.Column="0">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,4,76,16" MinWidth="200">
+                        <ProgressBar Height="4" Width="170" IsIndeterminate="True" CornerRadius="2"
+                                     IsVisible="{Binding IsLoadingPages}" HorizontalAlignment="Center"
+                                     Margin="0,8,0,16" />
+                        <ItemsControl ItemsSource="{Binding Pages}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="m:PdfPageItem">
+                                    <Border Classes="page-card" CornerRadius="8" Padding="6" Margin="0,0,12,12"
+                                            Cursor="SizeAll"
+                                            DragDrop.AllowDrop="True"
+                                            PointerPressed="OnPagePointerPressed"
+                                            DragDrop.DragOver="OnPageDragOver"
+                                            DragDrop.DragLeave="OnPageDragLeave"
+                                            DragDrop.Drop="OnPageDrop">
+                                        <Grid RowDefinitions="Auto,Auto">
+                                            <Panel Grid.Row="0">
+                                                <Image Source="{Binding Thumbnail}" MaxWidth="236" MaxHeight="220"
+                                                       HorizontalAlignment="Center" />
+                                                <!-- 右上角操作条：预览 / 删除 -->
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Margin="0,4,4,0" Background="#CC1F2328"
+                                                        CornerRadius="6" Padding="2" Cursor="Hand">
+                                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewPageCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                            <PathIcon Width="14" Height="14" Foreground="White"
+                                                                      Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                                        </Button>
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemovePageCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipDeletePage], Source={x:Static s:Localizer.Instance}}">
+                                                            <TextBlock Text="&#10005;" FontSize="10" Foreground="White" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Panel>
+                                            <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12"
+                                                       Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center"
+                                                       Text="{Binding LabelText}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+                <Button Width="52" Height="52" CornerRadius="26" Cursor="Hand"
+                        Background="{Binding Brush}" BorderThickness="0" Padding="0"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Command="{Binding SelectFilesCommand}"
+                        ToolTip.Tip="{Binding [Tool_TooltipAddImages], Source={x:Static s:Localizer.Instance}}">
+                    <TextBlock Text="&#43;" FontSize="26" FontWeight="Bold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Button>
+                </Grid>
+
+                <!-- 右：功能面板（页面方向 / 页面大小 / 合并开关 / 输出说明 / 执行） -->
+                <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                        Padding="16,14" Margin="10,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+                        <!-- 标题 + 说明 -->
+                        <StackPanel Grid.Row="0" Spacing="2">
+                            <TextBlock Text="{Binding Tool.Title}" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <TextBlock Text="{Binding Tool.Description}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextTertiary}" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <!-- 状态提示 -->
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.BannerBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,12,0,0"
+                                IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding StatusText}" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.BannerText}" />
+                        </Border>
+
+                        <!-- 配置项 -->
+                        <ScrollViewer Grid.Row="2" Margin="0,10,0,0">
+                            <StackPanel Spacing="12">
+                                <!-- 页面方向 -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding [Tool_PageOrientation], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0" Classes="orientation-card" Padding="10,8"
+                                                Classes.selected="{Binding IsPortraitOrientation}"
+                                                Command="{Binding SetImageOrientationCommand}" CommandParameter="portrait"
+                                                HorizontalAlignment="Stretch" Cursor="Hand">
+                                            <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                                <Border Classes="orientation-icon" Width="18" Height="24"
+                                                        BorderThickness="2" CornerRadius="3" HorizontalAlignment="Center" />
+                                                <TextBlock Classes="orientation-label" FontSize="12.5" HorizontalAlignment="Center"
+                                                           Text="{Binding [Tool_Portrait], Source={x:Static s:Localizer.Instance}}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="1" Classes="orientation-card" Padding="10,8"
+                                                Classes.selected="{Binding IsLandscapeOrientation}"
+                                                Command="{Binding SetImageOrientationCommand}" CommandParameter="landscape"
+                                                HorizontalAlignment="Stretch" Cursor="Hand">
+                                            <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                                <Border Classes="orientation-icon" Width="24" Height="18"
+                                                        BorderThickness="2" CornerRadius="3" HorizontalAlignment="Center" />
+                                                <TextBlock Classes="orientation-label" FontSize="12.5" HorizontalAlignment="Center"
+                                                           Text="{Binding [Tool_Landscape], Source={x:Static s:Localizer.Instance}}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 页面大小 -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding [Tool_PageSize], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <ComboBox ItemsSource="{Binding PageSizeOptions}" SelectedItem="{Binding SelectedPageSize}"
+                                              FontSize="13" HorizontalAlignment="Stretch">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate DataType="m:PageSizeOption">
+                                                <TextBlock Text="{Binding DisplayName}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- 合并开关（默认勾选） -->
+                                <CheckBox IsChecked="{Binding ImageMergeToOne}" FontSize="13"
+                                          Foreground="{DynamicResource Brush.TextSecondary}"
+                                          Content="{Binding [Tool_ImageMergeHint], Source={x:Static s:Localizer.Instance}}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 输出说明：按图片张数与合并开关动态刷新 -->
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.InfoBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                            <!-- Grid 而非横向 StackPanel：让文本拿到受限宽度，换行才生效 -->
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Border Grid.Column="0" Width="16" Height="16" CornerRadius="8" Background="#2196F3"
+                                        VerticalAlignment="Top" Margin="0,1,0,0">
+                                    <TextBlock Text="i" FontSize="11" FontWeight="Bold" FontStyle="Italic"
+                                               Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding JpgOutputInfoText}" FontSize="12.5"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.InfoText}" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 执行 -->
+                        <Button Grid.Row="4" Classes="accent large" Command="{Binding ExecuteCommand}"
+                                Background="{Binding Brush}" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Tool.Title}" />
+                                <TextBlock Text="&#10132;" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ── 加水印：左页面网格 + 右水印配置面板（选文件后替代拖放区整页显示）── -->
+        <Grid IsVisible="{Binding NeedsWatermarkWorkspace}" Margin="16,12,16,14"
+              RowDefinitions="Auto,*">
+
+            <!-- 顶栏：重新选择文件 + 页数标题 -->
+            <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceSubtle}"
+                    CornerRadius="10" Padding="10,8">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                    <Button Grid.Column="0" Classes="back-link" Command="{Binding ClearFilesCommand}"
+                            ToolTip.Tip="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="&#10007;" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource Brush.Border}" Margin="0,4" />
+                    <TextBlock Grid.Column="2" Text="{Binding WatermarkPagesHeader}" FontSize="13.5"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- 主体：左页面网格 / 右水印配置面板 -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,300" Margin="0,10,0,0">
+
+                <!-- 左：首页大图预览（叠加实时水印，可缩放） -->
+                <Grid Grid.Column="0" RowDefinitions="*,Auto">
+                    <ScrollViewer Grid.Row="0" x:Name="WatermarkPreviewScroll"
+                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                        <StackPanel HorizontalAlignment="Center" Margin="16,16,16,20" MinWidth="220" MinHeight="200">
+                            <ProgressBar Height="4" Width="170" IsIndeterminate="True" CornerRadius="2"
+                                         IsVisible="{Binding IsLoadingPages}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorLoading], Source={x:Static s:Localizer.Instance}}"
+                                       FontSize="13" Foreground="{DynamicResource Brush.TextTertiary}"
+                                       HorizontalAlignment="Center" Margin="0,24,0,0"
+                                       IsVisible="{Binding IsLoadingPages}" />
+                            <ItemsControl ItemsSource="{Binding Pages}" Focusable="False" HorizontalAlignment="Center">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="m:PdfPageItem">
+                                        <!-- 缩放容器：整体缩放页面卡片（水印叠加层随卡片同步缩放） -->
+                                        <LayoutTransformControl>
+                                            <LayoutTransformControl.LayoutTransform>
+                                                <ScaleTransform ScaleX="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkZoom}"
+                                                                ScaleY="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkZoom}" />
+                                            </LayoutTransformControl.LayoutTransform>
+                                            <Border Classes="page-card" CornerRadius="8" Padding="10">
+                                                <Panel>
+                                                    <Image Source="{Binding Thumbnail}" MaxWidth="430" MaxHeight="610"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <!-- 实时水印叠加层：随右侧配置即时刷新；
+                                                         尺寸约束与上方 Image 一致（430×610）确保水印与页面完全重合 -->
+                                                    <controls:WatermarkOverlay
+                                                        Text="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkText}"
+                                                        Tiled="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkTiled}"
+                                                        FontFamilyName="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkFontFamily}"
+                                                        FontSizePt="{Binding #Root.((vm:ToolPageViewModel)DataContext).SelectedWatermarkFontSize.Pt}"
+                                                        Color="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkColor}"
+                                                        Bold="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkBold}"
+                                                        Italic="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkItalic}"
+                                                        Underline="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkUnderline}"
+                                                        OpacityPercent="{Binding #Root.((vm:ToolPageViewModel)DataContext).WatermarkOpacity}"
+                                                        RotationDeg="{Binding #Root.((vm:ToolPageViewModel)DataContext).SelectedWatermarkRotation.Degrees}"
+                                                        PageWidthPt="{Binding PageWidthPt}"
+                                                        PageHeightPt="{Binding PageHeightPt}"
+                                                        PreviewMaxWidth="430" PreviewMaxHeight="610"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        IsHitTestVisible="False" />
+                                                    <!-- 右上角放大预览 -->
+                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                            Margin="0,6,6,0" Background="#CC1F2328"
+                                                            CornerRadius="6" Padding="2">
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewPageCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                            <PathIcon Width="14" Height="14" Foreground="White"
+                                                                      Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                                        </Button>
+                                                    </Border>
+                                                </Panel>
+                                            </Border>
+                                        </LayoutTransformControl>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- 底部缩放条：− / 百分比 / + / 适应宽度（与编辑器同款） -->
+                    <Border Grid.Row="1" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                            Padding="8,6" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Center">
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding ZoomWatermarkOutCommand}"
+                                    ToolTip.Tip="{Binding [Tool_ZoomOut], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="&#8722;" FontSize="16" VerticalAlignment="Center" />
+                            </Button>
+                            <TextBlock Text="{Binding WatermarkZoomLabel}" Width="50" TextAlignment="Center"
+                                       VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                            <Button Classes="icon" Width="34" Height="32" Padding="0"
+                                    Command="{Binding ZoomWatermarkInCommand}"
+                                    ToolTip.Tip="{Binding [Tool_ZoomIn], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="+" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </Button>
+                            <Button Classes="icon" Width="34" Height="32" Padding="0" Click="OnWatermarkFitWidthClick"
+                                    ToolTip.Tip="{Binding [Tool_TooltipFitWidth], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="&#8596;" FontSize="14" VerticalAlignment="Center" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 右：水印配置面板 -->
+                <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceSubtle}" CornerRadius="10"
+                        Padding="16,14" Margin="10,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto">
+                        <!-- 标题 + 文件名 -->
+                        <StackPanel Grid.Row="0" Spacing="2">
+                            <TextBlock Text="{Binding Tool.Title}" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" />
+                            <TextBlock Text="{Binding CurrentFileName}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextTertiary}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <!-- 状态提示 -->
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.BannerBackground}"
+                                CornerRadius="8" Padding="10,8" Margin="0,12,0,0"
+                                IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding StatusText}" FontSize="12.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.BannerText}" />
+                        </Border>
+
+                        <!-- 配置项 -->
+                        <ScrollViewer Grid.Row="2" Margin="0,10,0,0">
+                            <StackPanel Spacing="12">
+                                <!-- 水印文字 -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding [Tool_WatermarkText], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <TextBox Text="{Binding WatermarkText}" FontSize="13" Padding="10,7"
+                                             CornerRadius="6"
+                                             PlaceholderText="{Binding [Tool_WatermarkPlaceholder], Source={x:Static s:Localizer.Instance}}" />
+                                </StackPanel>
+
+                                <!-- 格式工具栏：字体 / 字号 + B I U + 颜色 -->
+                                <Border Background="{DynamicResource Brush.Surface}" CornerRadius="8"
+                                        Padding="8,6" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1">
+                                    <StackPanel Spacing="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <!-- 字体下拉按钮（衬线 A 图标 + 当前值） -->
+                                            <Button Height="30" Padding="10,0" MinWidth="0"
+                                                    IsVisible="{Binding HasWatermarkFonts}"
+                                                    Flyout="{StaticResource WatermarkFontFlyout}"
+                                                    ToolTip.Tip="{Binding [Tool_WatermarkFont], Source={x:Static s:Localizer.Instance}}">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <TextBlock Text="A" FontFamily="DejaVu Serif, serif" FontSize="13"
+                                                               FontWeight="Bold" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                    <TextBlock Text="{Binding SelectedWatermarkFont}" FontSize="12.5"
+                                                               VerticalAlignment="Center" MaxWidth="120"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                    <Path Data="M 0 0 L 4.5 4.5 L 9 0" StrokeThickness="1.4"
+                                                          Stroke="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <!-- 字号下拉按钮（Aᴀ 图标 + 当前值） -->
+                                            <Button Height="30" Padding="10,0" MinWidth="0"
+                                                    Flyout="{StaticResource WatermarkFontSizeFlyout}"
+                                                    ToolTip.Tip="{Binding [Tool_WatermarkFontSize], Source={x:Static s:Localizer.Instance}}">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="A" FontSize="13" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                        <TextBlock Text="A" FontSize="8.5" FontWeight="Bold" Margin="1,4,0,0"
+                                                                   Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding SelectedWatermarkFontSize.Label}" FontSize="12.5"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                    <Path Data="M 0 0 L 4.5 4.5 L 9 0" StrokeThickness="1.4"
+                                                          Stroke="{DynamicResource Brush.TextMuted}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <ToggleButton IsChecked="{Binding WatermarkBold}" Width="32" Height="30" Padding="0"
+                                                          ToolTip.Tip="{Binding [Tool_TooltipBold], Source={x:Static s:Localizer.Instance}}">
+                                                <TextBlock Text="B" FontWeight="Bold" FontSize="14"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </ToggleButton>
+                                            <ToggleButton IsChecked="{Binding WatermarkItalic}" Width="32" Height="30" Padding="0"
+                                                          ToolTip.Tip="{Binding [Tool_TooltipItalic], Source={x:Static s:Localizer.Instance}}">
+                                                <TextBlock Text="I" FontStyle="Italic" FontSize="14"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </ToggleButton>
+                                            <ToggleButton IsChecked="{Binding WatermarkUnderline}" Width="32" Height="30" Padding="0"
+                                                          ToolTip.Tip="{Binding [Tool_TooltipUnderline], Source={x:Static s:Localizer.Instance}}">
+                                                <TextBlock Text="U" TextDecorations="Underline" FontSize="14"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </ToggleButton>
+
+                                            <Border Width="1" Background="{DynamicResource Brush.Border}" Margin="2,4" />
+
+                                            <!-- 颜色：按钮显示当前色条，点开 Flyout 弹预设色板 -->
+                                            <Button Width="38" Height="30" Padding="4" MinWidth="0"
+                                                    ToolTip.Tip="{Binding [Tool_TooltipColor], Source={x:Static s:Localizer.Instance}}">
+                                                <StackPanel Orientation="Vertical" Spacing="1"
+                                                            VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock Text="A" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                                                    <Border Height="3" Width="18" CornerRadius="1.5"
+                                                            Background="{Binding WatermarkColorBrush}" />
+                                                </StackPanel>
+                                                <Button.Flyout>
+                                                    <Flyout Placement="Bottom">
+                                                        <StackPanel Spacing="8" Margin="2">
+                                                            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+                                                                <Button Grid.Row="0" Grid.Column="0" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#1F2328" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#1F2328" />
+                                                                <Button Grid.Row="0" Grid.Column="1" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#808080" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#808080" />
+                                                                <Button Grid.Row="0" Grid.Column="2" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#C0C0C0" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#C0C0C0" />
+                                                                <Button Grid.Row="0" Grid.Column="3" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#E5322D" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#E5322D" />
+                                                                <Button Grid.Row="0" Grid.Column="4" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#E8710A" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#E8710A" />
+                                                                <Button Grid.Row="0" Grid.Column="5" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#D4A72C" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#D4A72C" />
+                                                                <Button Grid.Row="1" Grid.Column="0" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#1A7F37" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#1A7F37" />
+                                                                <Button Grid.Row="1" Grid.Column="1" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#00A3BF" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#00A3BF" />
+                                                                <Button Grid.Row="1" Grid.Column="2" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#0969DA" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#0969DA" />
+                                                                <Button Grid.Row="1" Grid.Column="3" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#8250DF" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#8250DF" />
+                                                                <Button Grid.Row="1" Grid.Column="4" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#BF3989" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#BF3989" />
+                                                                <Button Grid.Row="1" Grid.Column="5" Width="26" Height="26" Padding="0" CornerRadius="5" Margin="2"
+                                                                        Background="#956324" Command="{Binding SelectWatermarkColorCommand}" CommandParameter="#956324" />
+                                                            </Grid>
+                                                        </StackPanel>
+                                                    </Flyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 不透明度 -->
+                                <StackPanel Spacing="6">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13"
+                                                   Foreground="{DynamicResource Brush.TextSecondary}"
+                                                   Text="{Binding WatermarkOpacity, StringFormat='{}{0:0}%'}" />
+                                        <TextBlock Text="{Binding [Tool_WatermarkOpacity], Source={x:Static s:Localizer.Instance}}"
+                                                   FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    </DockPanel>
+                                    <Slider Minimum="5" Maximum="100" Value="{Binding WatermarkOpacity}" />
+                                </StackPanel>
+
+                                <!-- 旋转 -->
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding [Tool_WatermarkRotation], Source={x:Static s:Localizer.Instance}}"
+                                               FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                    <ComboBox ItemsSource="{Binding WatermarkRotationOptions}"
+                                              SelectedItem="{Binding SelectedWatermarkRotation}" FontSize="13"
+                                              HorizontalAlignment="Stretch">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate DataType="m:WatermarkRotationOption">
+                                                <TextBlock Text="{Binding Label}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- 平铺开关 -->
+                                <CheckBox IsChecked="{Binding WatermarkTiled}" FontSize="13"
+                                          Foreground="{DynamicResource Brush.TextSecondary}">
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="{Binding [Tool_WatermarkTiled], Source={x:Static s:Localizer.Instance}}" />
+                                        <TextBlock Text="{Binding [Tool_WatermarkTiledHint], Source={x:Static s:Localizer.Instance}}"
+                                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextMuted}" />
+                                    </StackPanel>
+                                </CheckBox>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 执行：加水印 -->
+                        <Button Grid.Row="3" Classes="accent large" Command="{Binding ExecuteCommand}"
+                                Background="{Binding Brush}" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Tool.Title}" />
+                                <TextBlock Text="&#10132;" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ── 页面排序工作区：全部页面展开 + 右侧排列 PDF 文件顺序 ────────── -->
+        <Grid IsVisible="{Binding NeedsOrganizeWorkspace}" Margin="16,12,16,14"
+              RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,252" ColumnSpacing="14">
+            <!-- 顶栏：标题 + 全部左转 / 全部右转 / 重置 / 清空 -->
+            <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,10">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                    <Button FontSize="13"
+                            Content="{Binding [Tool_RotateAllLeft], Source={x:Static s:Localizer.Instance}}"
+                            Command="{Binding RotateAllPagesCommand}" CommandParameter="left"
+                            ToolTip.Tip="{Binding [Tool_TooltipRotateAllLeft], Source={x:Static s:Localizer.Instance}}" />
+                    <Button FontSize="13"
+                            Content="{Binding [Tool_RotateAllRight], Source={x:Static s:Localizer.Instance}}"
+                            Command="{Binding RotateAllPagesCommand}" CommandParameter="right"
+                            ToolTip.Tip="{Binding [Tool_TooltipRotateAllRight], Source={x:Static s:Localizer.Instance}}" />
+                    <Button Classes="link"
+                            Content="{Binding [Tool_ResetOrder], Source={x:Static s:Localizer.Instance}}"
+                            Command="{Binding ResetOrderCommand}" />
+                    <Button Classes="link" Margin="8,0,0,0"
+                            Command="{Binding ClearFilesCommand}"
+                            Content="{Binding [Tool_Clear], Source={x:Static s:Localizer.Instance}}" />
+                </StackPanel>
+                <TextBlock Text="{Binding PageOrganizerHeader}" VerticalAlignment="Center"
+                           FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+            </DockPanel>
+
+            <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" IsIndeterminate="True" CornerRadius="2"
+                         Margin="0,0,0,12" IsVisible="{Binding IsLoadingPages}" />
+
+            <!-- 左侧：全部页面展开（拖动排序 / 旋转 / 删除 / 插入空白页） -->
+            <Border Grid.Row="2" Grid.Column="0" Classes="panel" Padding="12">
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding Pages}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="m:PdfPageItem">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,12">
+                                    <Border Classes="page-card" CornerRadius="8" Padding="6"
+                                            Cursor="SizeAll"
+                                            DragDrop.AllowDrop="True"
+                                            PointerPressed="OnPagePointerPressed"
+                                            DragDrop.DragOver="OnPageDragOver"
+                                            DragDrop.DragLeave="OnPageDragLeave"
+                                            DragDrop.Drop="OnPageDrop">
+                                        <Grid RowDefinitions="Auto,Auto" Width="176">
+                                            <Panel Grid.Row="0">
+                                                <Image Source="{Binding Thumbnail}" MaxWidth="164" MaxHeight="232"
+                                                       HorizontalAlignment="Center" />
+                                                <!-- 右上角操作条：预览 / 左转 / 右转 / 删除 -->
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Margin="0,4,4,0" Background="#CC1F2328"
+                                                        CornerRadius="6" Padding="2" Cursor="Hand">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewPageCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                            <PathIcon Width="14" Height="14" Foreground="White"
+                                                                      Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                                        </Button>
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RotatePageLeftCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipRotateLeft], Source={x:Static s:Localizer.Instance}}">
+                                                            <PathIcon Width="14" Height="14" Foreground="White"
+                                                                      Data="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z" />
+                                                        </Button>
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RotatePageRightCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipRotateRight], Source={x:Static s:Localizer.Instance}}">
+                                                            <PathIcon Width="14" Height="14" Foreground="White"
+                                                                      Data="M12 5V1l5 5-5 5V7a5 5 0 1 0 5 5h2a7 7 0 1 1-7-7z" />
+                                                        </Button>
+                                                        <Button Classes="icon" Width="26" Height="26"
+                                                                Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemovePageCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="{Binding [Tool_TooltipDeletePage], Source={x:Static s:Localizer.Instance}}">
+                                                            <TextBlock Text="&#10005;" FontSize="10" Foreground="White" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                </Border>
+                                                <StackPanel Orientation="Horizontal" Spacing="4"
+                                                            HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                            Margin="0,0,0,4">
+                                                    <Border Background="#CC1F2328" CornerRadius="4" Padding="6,2"
+                                                            IsVisible="{Binding !IsBlank}">
+                                                        <TextBlock Text="{Binding OriginText}"
+                                                                   FontSize="11" Foreground="White" />
+                                                    </Border>
+                                                    <Border Background="#CC1F2328" CornerRadius="4" Padding="6,2"
+                                                            IsVisible="{Binding IsBlank}">
+                                                        <TextBlock Text="{Binding [Page_Blank], Source={x:Static s:Localizer.Instance}}"
+                                                                   FontSize="11" Foreground="White" />
+                                                    </Border>
+                                                    <Border Background="#CC1F6F43" CornerRadius="4" Padding="6,2"
+                                                            IsVisible="{Binding IsRotated}">
+                                                        <TextBlock Text="{Binding RotationText}"
+                                                                   FontSize="11" Foreground="White" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </Panel>
+                                            <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12"
+                                                       Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center"
+                                                       Text="{Binding LabelText}" />
+                                        </Grid>
+                                    </Border>
+                                    <!-- 页间插入空白页（圆形图标按钮） -->
+                                    <Button Classes="insert-plus" Cursor="Hand" VerticalAlignment="Center"
+                                            Margin="14,0,2,0"
+                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).InsertBlankPageAfterCommand}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip.Tip="{Binding [Tool_TooltipInsertBlank], Source={x:Static s:Localizer.Instance}}">
+                                        <PathIcon Width="14" Height="14"
+                                                  Foreground="{Binding #Root.((vm:ToolPageViewModel)DataContext).Brush}"
+                                                  Data="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+                                    </Button>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+
+            <!-- 右侧：排列 PDF 文件先后顺序 -->
+            <Border Grid.Row="2" Grid.Column="1" Classes="panel" Padding="12">
+                <Grid RowDefinitions="Auto,*">
+                    <TextBlock Grid.Row="0" Text="{Binding [Tool_OrganizeFilesTitle], Source={x:Static s:Localizer.Instance}}"
+                               FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"
+                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <ScrollViewer Grid.Row="1">
+                        <StackPanel Spacing="10">
+                            <ItemsControl ItemsSource="{Binding Files}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="m:InputFile">
+                                        <Border Classes="page-card" CornerRadius="8" Padding="10" Margin="0,0,0,4">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                <PathIcon Width="18" Height="18" VerticalAlignment="Center"
+                                                          Foreground="{Binding #Root.((vm:ToolPageViewModel)DataContext).Brush}"
+                                                          Data="M6 2h9l5 5v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm8 1v5h5v1h-6V3h1zM7 12h10v1H7v-1zm0 3h10v1H7v-1zm0 3h7v1H7v-1z" />
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource Brush.TextPrimary}"
+                                                               ToolTip.Tip="{Binding FileName}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Border Background="#CC1F2328" CornerRadius="4" Padding="6,2"
+                                                                IsVisible="{Binding PageRangeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                            <TextBlock Text="{Binding PageRangeText}" FontSize="11" Foreground="White" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding InfoText}" FontSize="11"
+                                                                   Foreground="{DynamicResource Brush.TextTertiary}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                    <Button Classes="icon" Width="22" Height="22"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).MoveOrganizeFileUpCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipMoveUp], Source={x:Static s:Localizer.Instance}}">
+                                                        <PathIcon Width="12" Height="12"
+                                                                  Foreground="{DynamicResource Brush.TextSecondary}"
+                                                                  Data="M12 8l6 6H6z" />
+                                                    </Button>
+                                                    <Button Classes="icon" Width="22" Height="22"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).MoveOrganizeFileDownCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipMoveDown], Source={x:Static s:Localizer.Instance}}">
+                                                        <PathIcon Width="12" Height="12"
+                                                                  Foreground="{DynamicResource Brush.TextSecondary}"
+                                                                  Data="M12 16l-6-6h12z" />
+                                                    </Button>
+                                                    <Button Classes="icon" Width="22" Height="22"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemoveFileCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipDeleteFile], Source={x:Static s:Localizer.Instance}}">
+                                                        <TextBlock Text="&#10005;" FontSize="9"
+                                                                   Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- 继续添加文件 -->
+                            <Button Width="44" Height="44" CornerRadius="22" Cursor="Hand"
+                                    Background="{Binding Brush}" BorderThickness="0" Padding="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    HorizontalAlignment="Center" Margin="0,6,0,2"
+                                    Command="{Binding SelectFilesCommand}"
+                                    ToolTip.Tip="{Binding [Tool_TooltipAddFiles], Source={x:Static s:Localizer.Instance}}">
+                                <TextBlock Text="&#43;" FontSize="22" FontWeight="Bold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- 状态提示 + 执行按钮 -->
+            <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,14,0,0">
+                <Border Grid.Column="0" Background="{DynamicResource Brush.BannerBackground}"
+                        CornerRadius="8" Padding="14,10"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding StatusText}" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.BannerText}" />
+                </Border>
+                <Button Grid.Column="1" Classes="accent large" Command="{Binding ExecuteCommand}"
+                        Background="{Binding Brush}" VerticalAlignment="Bottom">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Tool.Title}" />
+                        <TextBlock Text="&#10132;" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Grid>
+
+        <!-- ── 文件卡片工作区（合并 / PDF 转 Word / Excel / JPG / 旋转 / 压缩 / 加密）：选文件后整页切换 ── -->
+        <Grid IsVisible="{Binding NeedsFileCardsWorkspace}" Margin="16,12,16,14"
+              RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+            <!-- 顶栏：重新选择文件 + 标题 -->
+            <Border Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource Brush.SurfaceSubtle}"
+                    CornerRadius="10" Padding="10,8" Margin="0,0,0,10">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                    <Button Grid.Column="0" Classes="back-link" Command="{Binding ClearFilesCommand}"
+                            ToolTip.Tip="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="&#10007;" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Tool_EditorChangeFile], Source={x:Static s:Localizer.Instance}}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource Brush.Border}" Margin="0,4" />
+                    <TextBlock Grid.Column="2" Text="{Binding FileCardsHeader}" FontSize="13.5"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Height="4" IsIndeterminate="True" CornerRadius="2" Margin="0,0,0,12"
+                         IsVisible="{Binding IsLoadingPages}" />
+
+            <!-- 卡片网格 + 右侧浮动 ＋ 添加按钮 -->
+            <Grid Grid.Row="2" Grid.Column="0">
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding Files}" Focusable="False" Margin="0,0,76,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="m:InputFile">
+                                <Border Classes="page-card" CornerRadius="8" Padding="6" Margin="0,0,12,12">
+                                    <Grid RowDefinitions="Auto,Auto,Auto" Width="176">
+                                        <Panel Grid.Row="0">
+                                            <!-- 布局级旋转：槽位随内容转动，避免旋转后溢出遮挡相邻卡片 -->
+                                            <LayoutTransformControl IsVisible="{Binding IsPdf}"
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                    RenderTransformOrigin="0.5,0.5">
+                                                <LayoutTransformControl.LayoutTransform>
+                                                    <RotateTransform Angle="{Binding Rotation}" />
+                                                </LayoutTransformControl.LayoutTransform>
+                                                <Image Source="{Binding Thumbnail}" MaxWidth="164" MaxHeight="232" />
+                                            </LayoutTransformControl>
+                                            <!-- 非 PDF 输入（Word 转 PDF）：文件类型占位图标 -->
+                                            <Border IsVisible="{Binding !IsPdf}" Width="164" Height="200"
+                                                    CornerRadius="6" Background="#F3F4F6"
+                                                    HorizontalAlignment="Center">
+                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                            Spacing="8">
+                                                    <PathIcon Width="40" Height="40" Foreground="#9CA3AF"
+                                                              Data="M6 2h9l5 5v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm8 1v5h5v1h-6V3h1zM7 12h10v1H7v-1zm0 3h10v1H7v-1zm0 3h7v1H7v-1z" />
+                                                    <TextBlock Text="{Binding Extension}" FontSize="12" FontWeight="Bold"
+                                                               Foreground="#6B7280" HorizontalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+                                            <!-- 左下角整档旋转徽标 -->
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                    Margin="0,0,0,4" Background="#CC1F6F43" CornerRadius="4" Padding="6,2"
+                                                    IsVisible="{Binding RotationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                <TextBlock Text="{Binding RotationText}" FontSize="11" Foreground="White" />
+                                            </Border>
+                                            <!-- 右上角操作条：放大预览（仅 PDF）/ 左转 / 右转（仅旋转工具）/ 删除 -->
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                    Margin="0,4,4,0" Background="#CC1F2328"
+                                                    CornerRadius="6" Padding="2" Cursor="Hand">
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <Button Classes="icon" Width="26" Height="26"
+                                                            IsVisible="{Binding IsPdf}"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).PreviewFileCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipPreview], Source={x:Static s:Localizer.Instance}}">
+                                                        <PathIcon Width="14" Height="14" Foreground="White"
+                                                                  Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                                    </Button>
+                                                    <Button Classes="icon" Width="26" Height="26"
+                                                            IsVisible="{Binding #Root.((vm:ToolPageViewModel)DataContext).NeedsFileRotationButtons}"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RotateFileLeftCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipRotateLeft], Source={x:Static s:Localizer.Instance}}">
+                                                        <PathIcon Width="14" Height="14" Foreground="White"
+                                                                  Data="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z" />
+                                                    </Button>
+                                                    <Button Classes="icon" Width="26" Height="26"
+                                                            IsVisible="{Binding #Root.((vm:ToolPageViewModel)DataContext).NeedsFileRotationButtons}"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RotateFileRightCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipRotateRight], Source={x:Static s:Localizer.Instance}}">
+                                                        <PathIcon Width="14" Height="14" Foreground="White"
+                                                                  Data="M12 5V1l5 5-5 5V7a5 5 0 1 0 5 5h2a7 7 0 1 1-7-7z" />
+                                                    </Button>
+                                                    <Button Classes="icon" Width="26" Height="26"
+                                                            Command="{Binding #Root.((vm:ToolPageViewModel)DataContext).RemoveFileCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding [Tool_TooltipDeleteFile], Source={x:Static s:Localizer.Instance}}">
+                                                        <TextBlock Text="&#10005;" FontSize="10" Foreground="White" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </Border>
+                                        </Panel>
+                                        <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12"
+                                                   Foreground="{DynamicResource Brush.TextPrimary}" HorizontalAlignment="Center"
+                                                   Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Row="2" Margin="0,3,0,0" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center"
+                                                   Text="{Binding InfoText}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Width="52" Height="52" CornerRadius="26" Cursor="Hand"
+                        Background="{Binding Brush}" BorderThickness="0" Padding="0"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Command="{Binding SelectFilesCommand}"
+                        ToolTip.Tip="{Binding [Tool_TooltipAddFiles], Source={x:Static s:Localizer.Instance}}">
+                    <TextBlock Text="&#43;" FontSize="26" FontWeight="Bold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Button>
+            </Grid>
+
+            <!-- 右侧：功能侧栏（PDF加密 / 解锁 / 修复：密码或说明 + 执行按钮） -->
+            <Border Grid.Row="2" Grid.Column="1" Grid.RowSpan="2" Classes="panel" Padding="18"
+                    IsVisible="{Binding NeedsSidebar}" MinWidth="236"
+                    VerticalAlignment="Stretch">
+                <DockPanel>
+                    <!-- 底部：执行按钮 -->
+                    <Button DockPanel.Dock="Bottom" Classes="accent large" Margin="0,18,0,0"
+                            Command="{Binding ExecuteCommand}" Background="{Binding Brush}"
+                            HorizontalAlignment="Stretch">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding Tool.Title}" />
+                            <TextBlock Text="&#10132;" />
+                        </StackPanel>
+                    </Button>
+
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{Binding Tool.Title}" FontSize="17" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.TextPrimary}" />
+                        <TextBlock Text="{Binding SidebarSubtitle}"
+                                   FontSize="12.5" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" />
+
+                        <TextBox Name="ProtectPasswordBox" Text="{Binding PdfPassword}"
+                                 FontSize="13.5" Padding="30,9" CornerRadius="8" PasswordChar="●"
+                                 Margin="0,10,0,0" IsVisible="{Binding NeedsSidebarPassword}"
+                                 PlaceholderText="{Binding SidebarPasswordPlaceholder}">
+                            <TextBox.InnerLeftContent>
+                                <PathIcon Width="14" Height="14" Margin="10,0,0,0"
+                                          Foreground="{DynamicResource Brush.TextMuted}"
+                                          Data="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z" />
+                            </TextBox.InnerLeftContent>
+                            <TextBox.InnerRightContent>
+                                <Button Width="28" Height="28" Margin="0,0,6,0" Cursor="Hand"
+                                        Background="Transparent" BorderThickness="0" Padding="0"
+                                        Click="OnProtectPasswordEyeClick" Tag="{Binding #ProtectPasswordBox}"
+                                        ToolTip.Tip="{Binding [Tool_TooltipShowPassword], Source={x:Static s:Localizer.Instance}}">
+                                    <PathIcon Width="14" Height="14" Foreground="{Binding Brush}"
+                                              Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                </Button>
+                            </TextBox.InnerRightContent>
+                        </TextBox>
+
+                        <TextBox Name="ProtectPasswordConfirmBox" Text="{Binding PdfPasswordConfirm}"
+                                 FontSize="13.5" Padding="30,9" CornerRadius="8" PasswordChar="●"
+                                 IsVisible="{Binding NeedsProtectPanel}"
+                                 PlaceholderText="{Binding [Tool_PasswordConfirm], Source={x:Static s:Localizer.Instance}}">
+                            <TextBox.InnerLeftContent>
+                                <PathIcon Width="14" Height="14" Margin="10,0,0,0"
+                                          Foreground="{DynamicResource Brush.TextMuted}"
+                                          Data="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z" />
+                            </TextBox.InnerLeftContent>
+                            <TextBox.InnerRightContent>
+                                <Button Width="28" Height="28" Margin="0,0,6,0" Cursor="Hand"
+                                        Background="Transparent" BorderThickness="0" Padding="0"
+                                        Click="OnProtectPasswordEyeClick" Tag="{Binding #ProtectPasswordConfirmBox}"
+                                        ToolTip.Tip="{Binding [Tool_TooltipShowPassword], Source={x:Static s:Localizer.Instance}}">
+                                    <PathIcon Width="14" Height="14" Foreground="{Binding Brush}"
+                                              Data="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" />
+                                </Button>
+                            </TextBox.InnerRightContent>
+                        </TextBox>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- 状态提示 + 执行按钮（带右侧功能侧栏的工具在侧栏内执行） -->
+            <Grid Grid.Row="3" Grid.Column="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,14,0,0">
+                <Border Grid.Column="0" Background="{DynamicResource Brush.BannerBackground}"
+                        CornerRadius="8" Padding="14,10"
+                        IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{Binding StatusText}" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.BannerText}" />
+                </Border>
+                <Button Grid.Column="1" Classes="accent large" Command="{Binding ExecuteCommand}"
+                        Background="{Binding Brush}" VerticalAlignment="Bottom"
+                        IsVisible="{Binding !NeedsSidebar}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Tool.Title}" />
+                        <TextBlock Text="&#10132;" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Grid>
+
+        <!-- ── 放大预览遮罩层 ──────────────────────────────── -->
+        <Panel IsVisible="{Binding IsPreviewing}" ZIndex="100">
+            <!-- 点击半透明背景关闭 -->
+            <Button Command="{Binding ClosePreviewCommand}" Focusable="False" Cursor="Hand">
+                <Button.Template>
+                    <ControlTemplate>
+                        <Border Background="#96000000" />
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+
+            <Border Background="{DynamicResource Brush.Surface}" CornerRadius="12" Padding="16"
+                    MinWidth="380" MinHeight="280" MaxWidth="1100" MaxHeight="1300"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 12 40 #40000000">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Classes="icon" Width="30" Height="30"
+                                Command="{Binding ClosePreviewCommand}"
+                                ToolTip.Tip="{Binding [Tool_Close], Source={x:Static s:Localizer.Instance}}">
+                            <TextBlock Text="&#10005;" FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                        </Button>
+                        <TextBlock Text="{Binding PreviewTitle}" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto" MinHeight="180">
+                        <Panel>
+                            <Image Source="{Binding PreviewImage}" Stretch="Uniform"
+                                   Width="{Binding PreviewDisplayWidth}" />
+                            <!-- 加水印工具：放大预览同样叠加实时水印 -->
+                            <controls:WatermarkOverlay IsVisible="{Binding NeedsWatermarkPages}"
+                                Text="{Binding WatermarkText}" Tiled="{Binding WatermarkTiled}"
+                                FontFamilyName="{Binding WatermarkFontFamily}"
+                                FontSizePt="{Binding SelectedWatermarkFontSize.Pt}"
+                                Color="{Binding WatermarkColor}"
+                                Bold="{Binding WatermarkBold}" Italic="{Binding WatermarkItalic}"
+                                Underline="{Binding WatermarkUnderline}"
+                                OpacityPercent="{Binding WatermarkOpacity}"
+                                RotationDeg="{Binding SelectedWatermarkRotation.Degrees}"
+                                PageWidthPt="{Binding PreviewPageWidthPt}"
+                                PageHeightPt="{Binding PreviewPageHeightPt}"
+                                Width="{Binding PreviewDisplayWidth}"
+                                PreviewMaxWidth="99999" PreviewMaxHeight="99999"
+                                IsHitTestVisible="False" />
+                        </Panel>
+                    </ScrollViewer>
+
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10"
+                                HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button Classes="icon" Width="32" Height="32" Command="{Binding ZoomOutPreviewCommand}"
+                                ToolTip.Tip="{Binding [Tool_ZoomOut], Source={x:Static s:Localizer.Instance}}">
+                            <TextBlock Text="&#8722;" FontSize="15" Foreground="{DynamicResource Brush.TextSecondary}" />
+                        </Button>
+                        <TextBlock Text="{Binding PreviewZoom, StringFormat='{}{0:P0}'}" FontSize="13"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center"
+                                   Width="44" TextAlignment="Center" />
+                        <Button Classes="icon" Width="32" Height="32" Command="{Binding ZoomInPreviewCommand}"
+                                ToolTip.Tip="{Binding [Tool_ZoomIn], Source={x:Static s:Localizer.Instance}}">
+                            <TextBlock Text="&#43;" FontSize="15" Foreground="{DynamicResource Brush.TextSecondary}" />
+                        </Button>
+                        <Button Classes="link"
+                                Content="{Binding [Tool_ResetZoom], Source={x:Static s:Localizer.Instance}}"
+                                Command="{Binding ResetPreviewZoomCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Panel>
+
+        <!-- ── 全局轻提示：操作完成后弹出，3 秒自动消失，不拦截鼠标 ── -->
+        <Border ZIndex="90" IsHitTestVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24"
+                MaxWidth="600" Background="{DynamicResource Brush.Surface}"
+                CornerRadius="22" Padding="17,10" BoxShadow="0 6 24 #2E000000"
+                IsVisible="{Binding ToastText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <!-- 成功：绿勾（与拆分页选中标记复用同一枚徽标样式）-->
+                <Panel Classes="badge-check" Width="22" Height="22"
+                       IsVisible="{Binding ToastIsSuccess}">
+                    <Ellipse Width="22" Height="22" />
+                    <Path />
+                </Panel>
+                <!-- 失败：红叉 -->
+                <Panel Classes="badge-cross" Width="22" Height="22"
+                       IsVisible="{Binding ToastIsError}">
+                    <Ellipse Width="22" Height="22" />
+                    <Path />
+                </Panel>
+                <TextBlock Text="{Binding ToastText}" FontSize="15" FontWeight="SemiBold"
+                           MaxWidth="520" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

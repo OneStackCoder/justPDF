@@ -1,0 +1,24 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:justPDF.Services"
+        x:Class="justPDF.Views.Dialogs.WebsiteLinkDialog"
+        Title="justPDF"
+        Width="500" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" CanResize="False"
+        ShowInTaskbar="False"
+        Background="{DynamicResource Brush.WindowBackground}">
+
+    <StackPanel Margin="22,20,22,18" Spacing="14">
+        <TextBlock Text="{Binding [Settings_WebsiteOpenFailed], Source={x:Static s:Localizer.Instance}}"
+                   FontSize="14" Foreground="{DynamicResource Brush.TextPrimary}" TextWrapping="Wrap" />
+        <TextBox x:Name="UrlBox" IsReadOnly="True" FontSize="13"
+                 Padding="10,8" CornerRadius="6" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button x:Name="CopyButton" Classes="accent" Background="#E5322D"
+                    Content="{Binding [Settings_CopyLink], Source={x:Static s:Localizer.Instance}}"
+                    Click="OnCopyClick" FontSize="13" Padding="22,8" />
+            <Button Content="{Binding [Tool_Close], Source={x:Static s:Localizer.Instance}}"
+                    Click="OnCloseClick" FontSize="13" Padding="22,8" />
+        </StackPanel>
+    </StackPanel>
+</Window>

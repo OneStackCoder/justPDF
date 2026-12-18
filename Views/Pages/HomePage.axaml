@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:justPDF.ViewModels"
+             xmlns:s="using:justPDF.Services"
+             xmlns:m="using:justPDF.Models"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="640"
+             x:Class="justPDF.Views.Pages.HomePage"
+             x:Name="Root"
+             x:DataType="vm:HomePageViewModel">
+
+    <ScrollViewer>
+        <StackPanel>
+            <!-- ── 工具网格（搜索框已移至主窗口顶栏左上角）────── -->
+            <ItemsControl ItemsSource="{Binding FilteredTools}" Focusable="False"
+                          HorizontalAlignment="Center" Margin="40,24,40,24">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="m:PdfTool">
+                        <Button Classes="tool-card" Width="360" Margin="0,0,14,14"
+                                Command="{Binding #Root.((vm:HomePageViewModel)DataContext).OpenToolCommand}"
+                                CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal" Spacing="14">
+                                <Border Background="{Binding Brush}" Width="48" Height="48"
+                                        CornerRadius="12" VerticalAlignment="Center">
+                                    <Panel>
+                                        <PathIcon Width="26" Height="26" Foreground="White"
+                                                  IsVisible="{Binding IconPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                  Data="{Binding IconPath}" />
+                                        <TextBlock Text="{Binding IconText}" Foreground="White"
+                                                   IsVisible="{Binding IconText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                   FontWeight="Bold" FontSize="14"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Panel>
+                                </Border>
+                                <StackPanel Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontSize="14.5"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+                                    <TextBlock Text="{Binding Description}" FontSize="12"
+                                               Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- ── 搜索空态 ───────────────────────────────────── -->
+            <StackPanel HorizontalAlignment="Center" Margin="0,0,0,80" Spacing="8"
+                        IsVisible="{Binding HasNoResults}">
+                <TextBlock Text="{Binding [Home_NoResultsTitle], Source={x:Static s:Localizer.Instance}}" FontSize="16" Foreground="{DynamicResource Brush.TextSecondary}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding [Home_NoResultsHint], Source={x:Static s:Localizer.Instance}}" FontSize="13"
+                           Foreground="{DynamicResource Brush.TextMuted}" HorizontalAlignment="Center" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

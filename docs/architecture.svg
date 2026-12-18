@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" width="720" height="280" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <rect width="720" height="280" fill="#ffffff"/>
+  <defs>
+    <marker id="aN" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#71717A"/>
+    </marker>
+    <marker id="aB" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L7 4 L1 7 Z" fill="#E5322D"/>
+    </marker>
+  </defs>
+  <rect x="40" y="116" width="90" height="48" rx="24" fill="#F7F7F8" stroke="#E4E4E7" stroke-width="1.5"/>
+  <text x="85" y="145" text-anchor="middle" font-size="14" font-weight="600" fill="#18181B">PDF file</text>
+  <rect x="190" y="40" width="220" height="72" rx="8" fill="#F7F7F8" stroke="#E4E4E7" stroke-width="1.5"/>
+  <text x="300" y="64" text-anchor="middle" font-size="14" font-weight="600" fill="#18181B">PDFium</text>
+  <text x="300" y="82" text-anchor="middle" font-size="12" fill="#52525B">Rendering engine</text>
+  <text x="300" y="100" text-anchor="middle" font-size="12" fill="#52525B">Read-only → bitmaps out</text>
+  <rect x="470" y="40" width="210" height="72" rx="8" fill="#F7F7F8" stroke="#E4E4E7" stroke-width="1.5"/>
+  <text x="575" y="64" text-anchor="middle" font-size="14" font-weight="600" fill="#18181B">Pixel output</text>
+  <text x="575" y="82" text-anchor="middle" font-size="12" fill="#52525B">Thumbnails · Preview</text>
+  <text x="575" y="100" text-anchor="middle" font-size="12" fill="#52525B">JPG · Repair fallback</text>
+  <rect x="190" y="168" width="220" height="72" rx="8" fill="#FCE8E6" stroke="#E5322D" stroke-width="1.5"/>
+  <text x="300" y="192" text-anchor="middle" font-size="14" font-weight="600" fill="#A81E12">PDFsharp</text>
+  <text x="300" y="210" text-anchor="middle" font-size="12" fill="#8F2B21">Structural read / write</text>
+  <text x="300" y="228" text-anchor="middle" font-size="12" fill="#8F2B21">Object model + drawing</text>
+  <rect x="470" y="168" width="210" height="72" rx="8" fill="#F7F7F8" stroke="#E4E4E7" stroke-width="1.5"/>
+  <text x="575" y="192" text-anchor="middle" font-size="14" font-weight="600" fill="#18181B">New PDF file</text>
+  <text x="575" y="210" text-anchor="middle" font-size="12" fill="#52525B">Merge · Split · Reorder</text>
+  <text x="575" y="228" text-anchor="middle" font-size="12" fill="#52525B">Rotate · Watermark · Edit</text>
+  <path d="M130 128 C 160 112, 170 92, 186 76" fill="none" stroke="#71717A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aN)"/>
+  <path d="M410 76 L466 76" fill="none" stroke="#71717A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aN)"/>
+  <path d="M130 152 C 160 168, 170 188, 186 204" fill="none" stroke="#E5322D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aB)"/>
+  <path d="M410 204 L466 204" fill="none" stroke="#E5322D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#aB)"/>
+</svg>

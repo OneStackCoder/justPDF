@@ -1,0 +1,158 @@
+name: Release (NativeAOT)
+
+# 发布 Release 时触发：多平台 NativeAOT 编译（防逆向 + 免运行时单文件），产物挂到该 Release；
+# Linux 额外产出 AppImage（免安装桌面格式）；
+# 全部产物就绪后，将同一 Release（标签/标题/说明/产物）镜像同步到 justPDF_website 仓库
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: ${{ matrix.rid }} · NativeAOT
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+          # macos-latest 为 Apple Silicon（arm64）Runner
+          - os: macos-latest
+            rid: osx-arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # NativeAOT：直接编译为原生机器码（IL 不存在，dnSpy/ILSpy 失效）；
+      # 单文件自包含，最终用户无需安装 .NET 运行时
+      - name: Publish (NativeAOT, single-file)
+        run: >
+          dotnet publish justPDF.csproj -c Release -r ${{ matrix.rid }}
+          -p:PublishAot=true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:StripSymbols=true
+          -o publish
+
+      - name: Package (linux · tar.gz)
+        if: runner.os == 'Linux'
+        run: |
+          cd publish
+          tar czf "../justPDF-${GITHUB_REF_NAME}-${{ matrix.rid }}.tar.gz" *
+
+      # AppImage：Linux 桌面标准分发格式（免安装、双击即用、自动集成应用菜单图标）；
+      # 复用上一步 Publish 输出，不重复编译。
+      # 注意：NativeAOT 没有托管宿主，IncludeNativeLibrariesForSelfExtract 无效——
+      # libSkiaSharp.so 等原生库在 publish 输出里是主程序旁边的独立文件，必须一并拷入；
+      # ubuntu-latest 无 libfuse2，appimagetool 以自解压模式运行（APPIMAGE_EXTRACT_AND_RUN）
+      - name: Package (linux · AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          wget -qO appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool
+
+          mkdir -p AppDir/usr/bin \
+                   AppDir/usr/share/icons/hicolor/256x256/apps \
+                   AppDir/usr/share/icons/hicolor/1024x1024/apps \
+                   AppDir/usr/share/icons/hicolor/scalable/apps \
+                   AppDir/usr/share/pixmaps
+          # 整体拷入 publish（AOT 主程序 + 独立原生库 .so），剔除 Linux 侧的独立调试符号文件
+          cp -a publish/. AppDir/usr/bin/
+          rm -f AppDir/usr/bin/*.dbg
+          # appimagetool 只在 AppDir 根目录与 usr/share/pixmaps 找图标（hicolor 仅供安装后桌面环境使用）
+          cp Assets/logo-256.png AppDir/justpdf.png
+          cp Assets/logo-256.png AppDir/usr/share/pixmaps/justpdf.png
+          cp Assets/logo-256.png AppDir/usr/share/icons/hicolor/256x256/apps/justpdf.png
+          cp Assets/logo.png    AppDir/usr/share/icons/hicolor/1024x1024/apps/justpdf.png
+          cp Assets/logo.svg    AppDir/usr/share/icons/hicolor/scalable/apps/justpdf.svg
+
+          cat > AppDir/justpdf.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=justPDF
+          Comment=Free cross-platform PDF toolbox - everything stays local
+          Exec=justPDF
+          Icon=justpdf
+          Terminal=false
+          Categories=Office;Viewer;
+          StartupWMClass=justPDF
+          EOF
+
+          printf '%s\n' '#!/bin/sh' \
+            'HERE="$(dirname "$(readlink -f "$0")")"' \
+            'exec "$HERE/usr/bin/justPDF" "$@"' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir "justPDF-${GITHUB_REF_NAME}-x86_64.AppImage"
+
+      - name: Package (macos · zip)
+        if: runner.os == 'macOS'
+        run: |
+          cd publish
+          zip -r "../justPDF-${GITHUB_REF_NAME}-${{ matrix.rid }}.zip" .
+
+      - name: Package (windows · zip)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path publish/* -DestinationPath "justPDF-${env:GITHUB_REF_NAME}-${{ matrix.rid }}.zip"
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: justPDF-*
+          fail_on_unmatched_files: true
+
+  # 将同一 Release 镜像到 justPDF_website：GITHUB_TOKEN 仅限本仓库，
+  # 跨仓库发布需在 justPDF 仓库 Secrets 配置 WEBSITE_SYNC_TOKEN
+  # （PAT：对 justPDF 和 justPDF_website 均授予 Contents 读写权限）
+  sync-to-website:
+    name: Mirror release → justPDF_website
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.WEBSITE_SYNC_TOKEN }}
+      SOURCE_REPO: OneStackCoder/justPDF
+      TARGET_REPO: OneStackCoder/justPDF_website
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Fetch source release metadata
+        run: |
+          gh release view "$TAG" -R "$SOURCE_REPO" --json name -q .name > release-title.txt
+          gh release view "$TAG" -R "$SOURCE_REPO" --json body -q '.body // ""' > release-body.md
+          gh release view "$TAG" -R "$SOURCE_REPO" --json isPrerelease -q .isPrerelease > release-flag.txt
+
+      - name: Download all release assets
+        run: |
+          mkdir -p assets
+          gh release download "$TAG" -R "$SOURCE_REPO" --dir assets
+
+      - name: Mirror release to justPDF_website
+        run: |
+          FLAGS=""
+          if [ "$(cat release-flag.txt)" = "true" ]; then FLAGS="--prerelease"; fi
+          # 目标仓 Release 已存在（如重跑）时覆盖产物与元数据，保证幂等
+          if gh release view "$TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
+            echo "Target release exists, overwriting assets and metadata"
+            gh release upload "$TAG" -R "$TARGET_REPO" assets/* --clobber
+            gh release edit "$TAG" -R "$TARGET_REPO" \
+              --title "$(cat release-title.txt)" \
+              --notes-file release-body.md $FLAGS
+          else
+            gh release create "$TAG" -R "$TARGET_REPO" \
+              --title "$(cat release-title.txt)" \
+              --notes-file release-body.md \
+              $FLAGS \
+              assets/*
+          fi

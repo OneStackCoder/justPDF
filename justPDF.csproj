@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- LibraryImport 源生成互操作需要（程序入口的 Windows 版本门禁 MessageBox） -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 嵌入 Windows exe 的应用图标（Explorer / 任务栏显示）；Linux 下无副作用 -->
+    <ApplicationIcon>Assets\justpdf.ico</ApplicationIcon>
+    <!-- PDFtoImage（PDFium）仅桌面平台；本项目本身就是桌面应用，无需平台限定 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <!-- ShapeCrawler 仅用于文本型 PPT 生成（PDF 转 PPT），其依赖的 Magick.NET 原生库（约 36MB）
+       在纯文本路径下不会被加载；发布时剔除以减小体积。若后续需要图片型 PPT 操作，删除此目标。 -->
+  <Target Name="RemoveUnusedMagickNative" AfterTargets="ComputeFilesToPublish" Condition="'$(RemoveUnusedMagickNative)' != 'false'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.FileName)%(ResolvedFileToPublish.Extension)' == 'Magick.Native-Q16-x64.dll.so' Or '%(ResolvedFileToPublish.FileName)%(ResolvedFileToPublish.Extension)' == 'Magick.Native-Q16-x64.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.6" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+    <PackageReference Include="ShapeCrawler" Version="0.80.0" />
+    <!-- 统一 SkiaSharp 全家版本（Avalonia 传递的 NativeAssets.Linux 3.x 与 PDFtoImage 冲突；
+         NativeAssets.Linux 必须与托管包同版本，否则 PDFium 渲染时报原生库版本不兼容） -->
+    <PackageReference Include="SkiaSharp" Version="4.152.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.152.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=justPDF
+Comment=Free cross-platform PDF toolbox - everything stays local
+Exec=justpdf
+Icon=justpdf
+Terminal=false
+Categories=Office;Viewer;
+StartupWMClass=justPDF
